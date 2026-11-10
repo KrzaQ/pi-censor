@@ -21,6 +21,12 @@ export interface Config {
 	maxBlocks: number;
 	/** A tool that declares itself read-only runs without a classifier call. */
 	trustReadOnlyHint: boolean;
+	/**
+	 * A prompt from the program that runs pi in RPC mode counts as the
+	 * user's own message. Turn it on when that program only passes on what
+	 * the user says, such as a voice front end.
+	 */
+	rpcInputIsUser: boolean;
 	userMessages: UserMessageLimits;
 }
 
@@ -28,6 +34,7 @@ export const DEFAULTS: Config = {
 	timeoutMs: 30_000,
 	maxBlocks: 3,
 	trustReadOnlyHint: false,
+	rpcInputIsUser: false,
 	userMessages: { first: 2, last: 10, chars: 2_000 },
 };
 
@@ -65,8 +72,8 @@ function invalid(value: Record<string, unknown>): string | undefined {
 	if ("model" in value && !(typeof value.model === "string" && value.model.includes("/"))) {
 		return "model must be provider/id";
 	}
-	if ("trustReadOnlyHint" in value && typeof value.trustReadOnlyHint !== "boolean") {
-		return "trustReadOnlyHint must be true or false";
+	for (const key of ["trustReadOnlyHint", "rpcInputIsUser"] as const) {
+		if (key in value && typeof value[key] !== "boolean") return `${key} must be true or false`;
 	}
 	if ("userMessages" in value) {
 		const problem = invalidLimits(value.userMessages);

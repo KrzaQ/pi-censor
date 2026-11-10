@@ -49,6 +49,8 @@ export interface Deps {
 	protection: Protection;
 	maxBlocks: number;
 	userMessages: UserMessageLimits;
+	/** Prompts that arrive through RPC count as the user's own. */
+	rpcInputIsUser?: boolean;
 	log: Log;
 }
 
@@ -75,7 +77,8 @@ export class Censor {
 	 * this source, and a message from an extension or an RPC client has another one.
 	 */
 	onInput(text: string, source: string): void {
-		if (source !== "interactive") return;
+		const typed = source === "interactive" || (source === "rpc" && this.deps.rpcInputIsUser === true);
+		if (!typed) return;
 		this.userMessages.add(text);
 	}
 

@@ -46,6 +46,7 @@ export default function (pi: ExtensionAPI) {
 		protection,
 		maxBlocks: config.maxBlocks,
 		userMessages: config.userMessages,
+		rpcInputIsUser: config.rpcInputIsUser,
 		log,
 	});
 

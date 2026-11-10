@@ -218,6 +218,7 @@ describe("config", () => {
 		expect(loadConfig(file)).toEqual({ config: DEFAULTS });
 		expect(DEFAULTS.model).toBeUndefined();
 		expect(DEFAULTS.trustReadOnlyHint).toBe(false);
+		expect(DEFAULTS.rpcInputIsUser).toBe(false);
 	});
 
 	test("a file overrides the defaults", () => {
@@ -239,6 +240,7 @@ describe("config", () => {
 			'{"timeoutMs":"x"}',
 			'{"maxBlocks":-1}',
 			'{"trustReadOnlyHint":"yes"}',
+			'{"rpcInputIsUser":1}',
 			'{"userMessages":3}',
 			'{"userMessages":{"first":-1}}',
 			'{"userMessages":{"last":0}}',
