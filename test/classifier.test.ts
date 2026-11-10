@@ -42,6 +42,34 @@ const text = (content: string) => () => ({ stopReason: "stop", content: [{ type:
 const request = { userMessages: { first: ["hi"], leftOut: 0, last: [] }, tool: "bash", input: { command: "ls" }, plain: true, cwd: "/p" };
 
 describe("classify", () => {
+	test("reports the model, its usage and the time", async () => {
+		const usage = { input: 900, output: 12, cacheRead: 0, cacheWrite: 0, totalTokens: 912 };
+		const { fake } = registry(() => ({
+			stopReason: "stop",
+			usage,
+			content: [{ type: "text", text: '{"verdict":"allow","reason":"ok"}' }],
+		}));
+		const reports: unknown[] = [];
+		await classify(DEFAULTS, fake, session, request, undefined, (report) => reports.push(report));
+		expect(reports).toHaveLength(1);
+		expect(reports[0]).toMatchObject({ provider: "local", model: "session-tag", usage, stopReason: "stop" });
+		expect((reports[0] as { ms: number }).ms).toBeGreaterThanOrEqual(0);
+	});
+
+	test("reports a failed answer too, and a failing report changes nothing", async () => {
+		const { fake } = registry(() => ({ stopReason: "error", errorMessage: "down", content: [] }));
+		const reports: unknown[] = [];
+		await expect(
+			classify(DEFAULTS, fake, session, request, undefined, (report) => reports.push(report)),
+		).rejects.toThrow("down");
+		expect(reports).toMatchObject([{ stopReason: "error" }]);
+		const ok = registry(text('{"verdict":"allow","reason":"ok"}')).fake;
+		const verdict = await classify(DEFAULTS, ok, session, request, undefined, () => {
+			throw new Error("no room");
+		});
+		expect(verdict.verdict).toBe("allow");
+	});
+
 	test("reads a verdict", async () => {
 		const { fake } = registry(text('{"verdict":"block","reason":"  no\\nway "}'));
 		expect(await classify(DEFAULTS, fake, session, request)).toEqual({ verdict: "block", reason: "no way" });

@@ -29,6 +29,19 @@ export interface ClassifierRequest {
 
 export type Registry = Pick<ExtensionContext["modelRegistry"], "find" | "complete">;
 export type Model = NonNullable<ExtensionContext["model"]>;
+export type Usage = Awaited<ReturnType<Registry["complete"]>>["usage"];
+
+/** The custom session entry that reports a classifier call (`pi.appendEntry`). */
+export const USAGE_ENTRY = "pi-censor-usage";
+
+/** What one classifier call used: pi's usage of the answer, and the time. */
+export interface ClassifierUsage {
+	provider: string;
+	model: string;
+	usage: Usage | undefined;
+	ms: number;
+	stopReason: string;
+}
 
 /** pi-censor sends the whole call or nothing: a cut could hide the end of it. */
 export const MAX_CALL_CHARS = 16_000;
@@ -103,12 +116,14 @@ export async function classify(
 	session: Model | undefined,
 	request: ClassifierRequest,
 	signal?: AbortSignal,
+	report?: (usage: ClassifierUsage) => void,
 ): Promise<Verdict> {
 	if (JSON.stringify(request.input).length > MAX_CALL_CHARS) {
 		throw new Error(`the call is over ${MAX_CALL_CHARS} characters`);
 	}
 	const model = chooseModel(config, registry, session);
 	const timeout = AbortSignal.timeout(config.timeoutMs);
+	const started = performance.now();
 	const message = await registry.complete(
 		model,
 		{
@@ -124,6 +139,17 @@ export async function classify(
 			...(model.reasoning ? {} : { temperature: 0 }),
 		},
 	);
+	// A failed answer also used tokens. A failing report must not change
+	// the verdict.
+	try {
+		report?.({
+			provider: model.provider,
+			model: model.id,
+			usage: message.usage,
+			ms: Math.round(performance.now() - started),
+			stopReason: message.stopReason,
+		});
+	} catch {}
 	if (message.stopReason === "error" || message.stopReason === "aborted") {
 		throw new Error(message.errorMessage ?? `the model stopped: ${message.stopReason}`);
 	}

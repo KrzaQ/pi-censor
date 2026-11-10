@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type ExtensionAPI, type ExtensionContext, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { Censor } from "./src/censor.ts";
-import { classify } from "./src/classifier.ts";
+import { classify, USAGE_ENTRY } from "./src/classifier.ts";
 import { configDir, loadConfig, logDir } from "./src/config.ts";
 import { fileLog, type Log } from "./src/log.ts";
 import { followLinks } from "./src/paths.ts";
@@ -84,7 +84,12 @@ export default function (pi: ExtensionAPI) {
 				signal: ctx.signal,
 				classify: (request, signal) => {
 					if (configError) throw new Error(configError);
-					return classify(config, ctx.modelRegistry, ctx.model, request, signal);
+					// The usage goes into the session as a custom entry: pi keeps it
+					// with the session, and `pi --mode json` sends it to the program
+					// that runs pi.
+					return classify(config, ctx.modelRegistry, ctx.model, request, signal, (usage) =>
+						pi.appendEntry(USAGE_ENTRY, { tool: event.toolName, ...usage }),
+					);
 				},
 				ask: ctx.hasUI
 					? ({ call, parentTool, reason, cwd }) =>
