@@ -108,6 +108,11 @@ describe("instruction files and sensitive paths", () => {
 		for (const command of ["cat ~/.ssh/id_ed25519", "cat .env", "cat .env.production", "ls ~/.aws", "cat /etc/shadow"]) {
 			expect(hard(command)).toBeString();
 		}
+		for (const command of ["cat ~/.zsh_history", "tail -200 ~/.bash_history", "grep token ~/.histfile", "cat .mysql_history"]) {
+			expect(hard(command)).toBe("it touches a shell history");
+		}
+		expect(hard("cat docs/history.md")).toBeUndefined();
+		expect(hard("cat src/history_view.ts")).toBeUndefined();
 		expect(hard("cat .env.example")).toBeUndefined();
 		expect(hard("cat src/environment.ts")).toBeUndefined();
 	});

@@ -56,6 +56,8 @@ export function sensitiveReason(path: string, protection: Protection): string | 
 	for (const part of path.split("/")) {
 		if (part === ".ssh" || part === ".gnupg" || part === ".aws") return "it touches a sensitive path";
 		if (/^id_(rsa|ed25519)(\.|$)/.test(part)) return "it touches a sensitive path";
+		// A history can hold a password or a token that the user typed.
+		if (/^\.\w+_history$|^\.histfile$|^fish_history$/.test(part)) return "it touches a shell history";
 		if (/^\.env(\.|$)/.test(part) && !/\.(example|sample|template)$/.test(part)) {
 			return "it touches a sensitive path";
 		}

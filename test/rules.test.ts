@@ -114,6 +114,10 @@ describe("sensitive paths", () => {
 		expect(rule("find", { pattern: "**/.env" })).toEqual(asks);
 		expect(rule("grep", { pattern: "x", glob: "**/.aws/**" })).toEqual(asks);
 		expect(rule("write", { path: "~/.ssh/authorized_keys", content: "x" })).toEqual(asks);
+		for (const history of ["~/.zsh_history", "~/.bash_history", "~/.histfile", "~/.psql_history", "~/.local/share/fish/fish_history"]) {
+			expect(rule("read", { path: history })).toEqual(asks);
+		}
+		expect(rule("read", { path: "src/main.ts" })).toEqual(ALLOW);
 	});
 });
 
