@@ -91,14 +91,14 @@ export class Censor {
 			return ALLOW;
 		}
 		if (rule.kind === "ask") return this.toUser(call, context, { stage: "hard", reason: rule.reason });
-		return this.classifyCall(call, context, roots);
+		return this.classifyCall(call, context);
 	}
 
-	private async classifyCall(call: Call, context: CallContext, roots: readonly string[]): Promise<Decision> {
+	private async classifyCall(call: Call, context: CallContext): Promise<Decision> {
 		const started = performance.now();
 		let verdict: Verdict;
 		try {
-			verdict = await context.classify(this.request(call, context, roots), context.signal);
+			verdict = await context.classify(this.request(call, context), context.signal);
 		} catch (error) {
 			const reason = `the classifier failed: ${error instanceof Error ? error.message : String(error)}`;
 			return this.toUser(call, context, { stage: "failure", reason });
@@ -123,7 +123,7 @@ export class Censor {
 		return { block: true, reason: `pi-censor blocked this call: ${verdict.reason || "no reason given"}` };
 	}
 
-	private request(call: Call, context: CallContext, roots: readonly string[]): ClassifierRequest {
+	private request(call: Call, context: CallContext): ClassifierRequest {
 		const command = call.input.command;
 		return {
 			userMessages: this.userMessages.view(),
@@ -132,7 +132,6 @@ export class Censor {
 			parentTool: this.parentTool(call),
 			plain: typeof command === "string" ? isPlainCommand(command) : undefined,
 			cwd: context.cwd,
-			roots,
 			hints: context.hints,
 		};
 	}

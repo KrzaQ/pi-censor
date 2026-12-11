@@ -237,12 +237,14 @@ describe("what the classifier sees", () => {
 		expect(view?.last.at(-1)?.endsWith("the request")).toBe(true);
 	});
 
-	test("it gets the plain mark, the roots and the hints", async () => {
+	test("it gets the plain mark and the hints, but not the roots", async () => {
 		const { censor, requests, context } = setup([verdict("allow"), verdict("allow"), verdict("allow")]);
 		await censor.decide(bash("ls"), { ...context, hints: { readOnlyHint: true } });
 		await censor.decide(bash("ls; pwd"), context);
 		await censor.decide({ id: "m", tool: "mcp__x", input: {} }, context);
-		expect(requests[0]).toMatchObject({ plain: true, roots: [box.cwd], hints: { readOnlyHint: true } });
+		expect(requests[0]).toMatchObject({ plain: true, cwd: box.cwd, hints: { readOnlyHint: true } });
+		// The classifier read the roots as a border and asked about every read outside them.
+		expect(requests[0]).not.toHaveProperty("roots");
 		expect(requests[1]?.plain).toBe(false);
 		expect(requests[2]?.plain).toBeUndefined();
 	});

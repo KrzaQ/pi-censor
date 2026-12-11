@@ -39,7 +39,7 @@ function registry(reply: Reply) {
 }
 
 const text = (content: string) => () => ({ stopReason: "stop", content: [{ type: "text", text: content }] });
-const request = { userMessages: { first: ["hi"], leftOut: 0, last: [] }, tool: "bash", input: { command: "ls" }, plain: true, cwd: "/p", roots: ["/p"] };
+const request = { userMessages: { first: ["hi"], leftOut: 0, last: [] }, tool: "bash", input: { command: "ls" }, plain: true, cwd: "/p" };
 
 describe("classify", () => {
 	test("reads a verdict", async () => {
@@ -177,7 +177,6 @@ describe("request text", () => {
 			"action",
 			"cwd",
 			"plain",
-			"roots",
 			"user_messages",
 		]);
 	});
