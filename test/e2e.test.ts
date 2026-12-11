@@ -129,7 +129,8 @@ async function rpcSession(
 ): Promise<{ finished: Finished[]; requests: Array<Record<string, any>>; events: Array<Record<string, any>> }> {
 	steps = [...script, { text: "done" }];
 	const child: Subprocess<"pipe", "pipe", "pipe"> = Bun.spawn(
-		[PI, "--mode", "rpc", "--no-session", "--model", "fake/fake", ...load, ...extraArgs],
+		// A test that names a session directory gets a session with a file.
+		[PI, "--mode", "rpc", ...(load.includes("--session-dir") ? [] : ["--no-session"]), "--model", "fake/fake", ...load, ...extraArgs],
 		{ cwd: project, env, stdin: "pipe", stdout: "pipe", stderr: "pipe" },
 	);
 	const send = (value: unknown) => {
@@ -341,6 +342,23 @@ describe("pi in RPC mode", () => {
 		expect(on.finished.map((f) => f.text)).toEqual(["probe_read ran", expect.stringContaining("classifier saw it")]);
 		expect(classifierBodies.length).toBe(before + 1);
 		expect(JSON.parse(classifierBodies.at(-1) ?? "{}").action.tool).toBe("probe_both");
+	}, 30_000);
+
+	test("a session with a file logs the call, and --no-session logs none of it", async () => {
+		verdictOf = () => ({ verdict: "allow", reason: "fine" });
+		const lines = () => readFileSync(logFile, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+		const before = lines().length;
+		await rpcSession([{ tool: "bash", args: { command: "echo kept-text" } }], deny, [], ["-e", REPO, "--session-dir", join(root, "sessions")]);
+		const kept = lines().slice(before);
+		expect(kept).toHaveLength(1);
+		expect(kept[0]).toMatchObject({ input: { command: "echo kept-text" }, reason: "fine" });
+		expect(kept[0].ephemeral).toBeUndefined();
+
+		await rpcSession([{ tool: "bash", args: { command: "echo private-text" } }], deny);
+		const dropped = lines().slice(before + 1);
+		expect(dropped).toHaveLength(1);
+		expect(dropped[0]).toMatchObject({ tool: "bash", stage: "classifier", verdict: "allow", ephemeral: true });
+		expect(JSON.stringify(dropped)).not.toContain("private-text");
 	}, 30_000);
 
 	test("every decision is in a log that only the user can read", () => {

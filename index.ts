@@ -73,6 +73,7 @@ export default function (pi: ExtensionAPI) {
 			{
 				cwd: ctx.cwd,
 				session: ctx.sessionManager.getSessionId(),
+				ephemeral: ctx.sessionManager.getSessionFile() === undefined,
 				builtin: tool?.sourceInfo.source === "builtin",
 				hints: tool?.annotations,
 				// A tool that claims both read-only and destructive gets no trust.

@@ -213,6 +213,31 @@ describe("the question", () => {
 	});
 });
 
+describe("the log", () => {
+	test("keeps the whole call in a session with a file", async () => {
+		const { censor, logged, context } = setup([verdict("block", "it quotes secret-text")]);
+		await censor.decide(bash("echo secret-text"), context);
+		expect(logged[0]).toMatchObject({ input: { command: "echo secret-text" }, reason: "it quotes secret-text" });
+		expect(logged[0]?.ephemeral).toBeUndefined();
+	});
+
+	test("keeps nothing from the call in an ephemeral session", async () => {
+		const verdicts = [verdict("block", "it quotes secret-text"), verdict("ask", "secret-text again")];
+		const { censor, logged, context } = setup(verdicts, [{ answer: "deny", reason: "my secret-text" }]);
+		const ephemeral = { ...context, ephemeral: true };
+		await censor.decide(bash("echo secret-text"), ephemeral);
+		await censor.decide(bash("echo secret-text 2"), ephemeral);
+		await censor.decide({ id: "r", tool: "read", input: { path: "src/main.ts" } }, ephemeral);
+		expect(JSON.stringify(logged)).not.toContain("secret-text");
+		expect(JSON.stringify(logged)).not.toContain("main.ts");
+		expect(logged.map((e) => [e.stage, e.verdict, e.answer, e.allowed, e.ephemeral])).toEqual([
+			["classifier", "block", undefined, false, true],
+			["classifier", "ask", "deny", false, true],
+			["fast", undefined, undefined, true, true],
+		]);
+	});
+});
+
 describe("what the classifier sees", () => {
 	test("only what the user typed counts", async () => {
 		const { censor, requests, context } = setup([verdict("allow")]);

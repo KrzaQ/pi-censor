@@ -3,7 +3,7 @@
 import { isPlainCommand } from "./bash.ts";
 import type { ClassifierRequest, Verdict } from "./classifier.ts";
 import type { UserMessageLimits } from "./config.ts";
-import type { Log, LogEntry } from "./log.ts";
+import { type Log, type LogEntry, withoutContent } from "./log.ts";
 import { UserMessages } from "./messages.ts";
 import { sessionRoots } from "./paths.ts";
 import type { Answer } from "./question.ts";
@@ -24,6 +24,8 @@ export interface Call {
 export interface CallContext {
 	cwd: string;
 	session: string;
+	/** The session keeps no file (`pi --no-session`), so the log keeps nothing from its calls. */
+	ephemeral?: boolean;
 	/** The tool with this name is pi's own, not an extension's. */
 	builtin: boolean;
 	hints?: unknown;
@@ -177,7 +179,7 @@ export class Censor {
 	}
 
 	private log(call: Call, context: CallContext, outcome: Outcome, allowed: boolean, answer?: string): void {
-		this.deps.log({
+		const entry: LogEntry = {
 			at: new Date().toISOString(),
 			session: context.session,
 			callId: call.id,
@@ -187,7 +189,8 @@ export class Censor {
 			...outcome,
 			answer,
 			allowed,
-		});
+		};
+		this.deps.log(context.ephemeral ? withoutContent(entry) : entry);
 	}
 }
 
