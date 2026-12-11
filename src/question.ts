@@ -20,7 +20,11 @@ export type Answer = { answer: "once" } | { answer: "session" } | { answer: "den
 
 /** The part of `ctx.ui` that the question uses. */
 export interface QuestionUI {
-	select(title: string, options: string[], opts?: { signal?: AbortSignal }): Promise<string | undefined>;
+	select(
+		title: string,
+		options: string[],
+		opts?: { signal?: AbortSignal; blockedKind?: "permission" | "question" | "auth" },
+	): Promise<string | undefined>;
 	input(title: string, placeholder?: string, opts?: { signal?: AbortSignal }): Promise<string | undefined>;
 	editor(title: string, prefill?: string): Promise<string | undefined>;
 }
@@ -82,7 +86,8 @@ export async function ask(ui: QuestionUI, question: Question, signal?: AbortSign
 	const title = `pi-censor: ${visible(question.reason)}\n\n${preview}`;
 	const options = [ALLOW_ONCE, ALLOW_SESSION, DENY, ...(cut ? [SHOW_ALL] : [])];
 	for (;;) {
-		const choice = await ui.select(title, options, { signal });
+		// A terminal that shows program status then shows pi as waiting for a permission.
+		const choice = await ui.select(title, options, { signal, blockedKind: "permission" });
 		if (choice === ALLOW_ONCE) return { answer: "once" };
 		if (choice === ALLOW_SESSION) return { answer: "session" };
 		if (choice === SHOW_ALL) {

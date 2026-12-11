@@ -11,11 +11,13 @@ writeFileSync(join(box.cwd, "a.txt"), "one\ntwo\n");
 function ui(choices: Array<string | undefined>, typed?: string) {
 	const titles: string[] = [];
 	const options: string[][] = [];
+	const kinds: Array<string | undefined> = [];
 	const shown: Array<string | undefined> = [];
 	const fake: QuestionUI = {
-		select: async (title, list) => {
+		select: async (title, list, opts) => {
 			titles.push(title);
 			options.push(list);
+			kinds.push(opts?.blockedKind);
 			return choices.shift();
 		},
 		input: async () => typed,
@@ -24,7 +26,7 @@ function ui(choices: Array<string | undefined>, typed?: string) {
 			return text;
 		},
 	};
-	return { fake, titles, options, shown };
+	return { fake, titles, options, shown, kinds };
 }
 
 const bash: Question = { ...base, tool: "bash", input: { command: "rm x" } };
@@ -37,6 +39,12 @@ describe("answers", () => {
 		expect(await ask(ui(["Deny"], " too risky ").fake, bash)).toEqual({ answer: "deny", reason: "too risky" });
 		expect(await ask(ui(["Deny"], "").fake, bash)).toEqual({ answer: "deny" });
 		expect(await ask(ui(["Deny"]).fake, bash)).toEqual({ answer: "deny" });
+	});
+
+	test("the terminal shows pi as waiting for a permission", async () => {
+		const { fake, kinds } = ui(["Allow once"]);
+		await ask(fake, bash);
+		expect(kinds).toEqual(["permission"]);
 	});
 
 	test("a closed dialog denies", async () => {
