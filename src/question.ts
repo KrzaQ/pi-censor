@@ -14,6 +14,8 @@ export interface Question {
 	reason: string;
 	cwd: string;
 	home: string;
+	/** For a call in a subagent: the task that the session's agent gave it. */
+	task?: string;
 }
 
 export type Answer = { answer: "once" } | { answer: "session" } | { answer: "deny"; reason?: string };
@@ -35,6 +37,11 @@ const ALLOW_ONCE = "Allow once";
 const ALLOW_SESSION = "Allow this exact call for this session";
 const DENY = "Deny";
 const SHOW_ALL = "Show the whole call";
+
+function oneLine(text: string, chars: number): string {
+	const line = text.replace(/\s+/g, " ").trim();
+	return line.length > chars ? `${line.slice(0, chars)}…` : line;
+}
 
 /** Show control characters as text, so that a command cannot redraw the question. */
 export function visible(text: string): string {
@@ -83,7 +90,8 @@ export async function ask(ui: QuestionUI, question: Question, signal?: AbortSign
 	const preview = cut
 		? `${lines.slice(0, PREVIEW_LINES).join("\n")}\n… ${lines.length - PREVIEW_LINES} more lines`
 		: text;
-	const title = `pi-censor: ${visible(question.reason)}\n\n${preview}`;
+	const origin = question.task === undefined ? "" : `\nA subagent asks. Its task: ${visible(oneLine(question.task, 300))}`;
+	const title = `pi-censor: ${visible(question.reason)}${origin}\n\n${preview}`;
 	const options = [ALLOW_ONCE, ALLOW_SESSION, DENY, ...(cut ? [SHOW_ALL] : [])];
 	for (;;) {
 		// A terminal that shows program status then shows pi as waiting for a permission.

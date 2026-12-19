@@ -3,6 +3,7 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
+	cpSync,
 	existsSync,
 	lstatSync,
 	mkdirSync,
@@ -407,6 +408,75 @@ describe("make deploy", () => {
 		expect(requests[0]?.title).toContain("own files");
 		expect(readFileSync(join(deployed, "index.ts"), "utf8")).toBe(before);
 	}, 30_000);
+});
+
+/** pi's package directory, from the pi command. */
+function piPackage(): string {
+	let dir = dirname(realpathSync(PI));
+	while (!existsSync(join(dir, "package.json")) || !existsSync(join(dir, "examples"))) dir = dirname(dir);
+	return dir;
+}
+
+describe("subagents", () => {
+	const deployed = join(agentDir, "extensions/pi-censor");
+	const subagent = join(agentDir, "extensions/subagent");
+	const agents = join(agentDir, "agents");
+	const config = join(root, "config/pi-censor/config.json");
+
+	beforeAll(() => {
+		const made = Bun.spawnSync(["make", "deploy"], { cwd: REPO, env: { ...env, AGENT_DIR: agentDir, DEPLOY_DIR: deployed } });
+		expect(made.exitCode).toBe(0);
+		// pi's own subagent extension, unchanged.
+		cpSync(join(piPackage(), "examples/extensions/subagent"), subagent, { recursive: true });
+		mkdirSync(agents, { recursive: true });
+		writeFileSync(join(agents, "helper.md"), "---\nname: helper\ndescription: A test agent.\ntools: read, bash, write\n---\nYou help.\n");
+		// The parent's RPC prompt is the user's message, so the classifier has one.
+		writeFileSync(config, JSON.stringify({ rpcInputIsUser: true }));
+	});
+	afterAll(() => {
+		for (const dir of [deployed, subagent, agents]) rmSync(dir, { recursive: true, force: true });
+		rmSync(config, { force: true });
+	});
+
+	test("a subagent asks the user through its parent, and the parent's classifier judges its calls", async () => {
+		verdictOf = (action) =>
+			action.tool === "bash" ? { verdict: "ask", reason: "the classifier is unsure" } : { verdict: "allow", reason: "fine" };
+		const before = classifierBodies.length;
+		const task = "Write CLAUDE.md, then touch child-ran.txt";
+		const answer = (request: Record<string, any>) => {
+			if (request.method === "input") return { value: "not now" };
+			// The task names CLAUDE.md too, so the reason picks the answer.
+			return { value: String(request.title).includes("instruction file") ? "Deny" : "Allow once" };
+		};
+		const { requests, finished } = await rpcSession(
+			[
+				{ tool: "subagent", args: { agent: "helper", task } },
+				{ tool: "write", args: { path: "CLAUDE.md", content: "from the subagent" } },
+				{ tool: "bash", args: { command: "touch child-ran.txt" } },
+				{ text: "child done" },
+			],
+			answer,
+			[],
+			[],
+		);
+
+		// The hard rule in the child went to the user, through the parent, with the child's task.
+		const questions = requests.filter((r) => r.method === "select");
+		expect(questions).toHaveLength(2);
+		expect(questions[0]?.title).toContain("instruction file");
+		expect(questions[0]?.title).toContain(`A subagent asks. Its task: ${task}`);
+		expect(existsSync(join(project, "CLAUDE.md"))).toBe(false);
+
+		// The parent classified the child's bash call: with the user's message, and the task marked as the agent's.
+		const bodies = classifierBodies.slice(before).map((b) => JSON.parse(b));
+		const childCall = bodies.find((b) => b.action.input.command === "touch child-ran.txt");
+		expect(childCall?.subagent_task).toBe(task);
+		expect(childCall?.user_messages.first).toEqual(["do the work"]);
+		expect(JSON.stringify(childCall?.user_messages)).not.toContain(task);
+		expect(questions[1]?.title).toContain("the classifier is unsure");
+		expect(existsSync(join(project, "child-ran.txt"))).toBe(true);
+		expect(finished.at(-1)?.tool).toBe("subagent");
+	}, 60_000);
 });
 
 describe("pi without a UI", () => {

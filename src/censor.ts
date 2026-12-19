@@ -4,7 +4,7 @@ import { isPlainCommand } from "./bash.ts";
 import type { ClassifierRequest, Verdict } from "./classifier.ts";
 import type { UserMessageLimits } from "./config.ts";
 import { type Log, type LogEntry, withoutContent } from "./log.ts";
-import { UserMessages } from "./messages.ts";
+import { UserMessages, type UserMessageView } from "./messages.ts";
 import { sessionRoots } from "./paths.ts";
 import type { Answer } from "./question.ts";
 import { fixedRule, type Protection } from "./rules.ts";
@@ -142,9 +142,19 @@ export class Censor {
 	}
 
 	private toUser(call: Call, context: CallContext, outcome: Outcome): Promise<Decision> {
-		const question = this.questions.then(() => this.askUser(call, context, outcome));
+		return this.queueQuestion(() => this.askUser(call, context, outcome));
+	}
+
+	/** Ask the user one question at a time: this session's own, and those its subagents send. */
+	queueQuestion<T>(ask: () => Promise<T>): Promise<T> {
+		const question = this.questions.then(ask);
 		this.questions = question.catch(() => undefined);
 		return question;
+	}
+
+	/** The user's messages, as the classifier sees them. A subagent's classifier calls use them too. */
+	userMessageView(): UserMessageView {
+		return this.userMessages.view();
 	}
 
 	private async askUser(call: Call, context: CallContext, outcome: Outcome): Promise<Decision> {
