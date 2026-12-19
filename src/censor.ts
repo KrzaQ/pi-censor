@@ -74,7 +74,8 @@ export class Censor {
 
 	/**
 	 * Record a message. Only what the user typed counts: a tool call cannot forge
-	 * this source, and a message from an extension or an RPC client has another one.
+	 * this source. An RPC prompt counts only with rpcInputIsUser, and a message
+	 * from an extension never counts.
 	 */
 	onInput(text: string, source: string): void {
 		const typed = source === "interactive" || (source === "rpc" && this.deps.rpcInputIsUser === true);
