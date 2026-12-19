@@ -104,7 +104,8 @@ const PI_TEXT: ReadonlyArray<readonly [RegExp, string]> = [
 	[/(?:^|[\s/])\.p[*?[]/, "it names pi's config directory with a glob"],
 ];
 
-const WORD_SEPARATOR = /[\s;&|<>()=,\x60]+/;
+// A colon separates too: `socat UNIX-LISTEN:<path>` and `PATH=a:b` hold paths after one.
+const WORD_SEPARATOR = /[\s;&|<>()=,:\x60]+/;
 
 /** Why a word of the command is a protected or sensitive path, or undefined. */
 function wordReason(text: string, cwd: string, protection: Protection): string | undefined {

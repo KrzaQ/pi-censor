@@ -69,6 +69,10 @@ describe("protected paths", () => {
 		expect(hard(`echo x > ${configDir}/config.json`)).toContain("config");
 		expect(hard(`truncate -s0 ${logDir}/decisions.jsonl`)).toContain("log");
 		expect(hard(`dd if=/dev/zero of=${logDir}/decisions.jsonl`)).toContain("log");
+		// A fake parent for subagents would need a socket in the run dir.
+		expect(hard(`socat UNIX-LISTEN:${logDir}/run/4242.sock -`)).toContain("log");
+		expect(hard(`nc -lU ${logDir}/run/4242.sock`)).toContain("log");
+		expect(hard(`cp x host:${ownDir}/index.ts`)).toContain("own files");
 	});
 
 	test("a word resolves against the current directory", () => {
