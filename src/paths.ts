@@ -8,6 +8,31 @@ import { fileURLToPath } from "node:url";
 
 const UNICODE_SPACES = /[  -   　]/g;
 
+/**
+ * A path in the form the rules compare. On Windows a path may use either
+ * slash and any case for the same file, so it becomes lower case with
+ * forward slashes. On other systems it stays as it is.
+ */
+export function comparable(path: string, platform: string = process.platform): string {
+	return platform === "win32" ? path.replaceAll("\\", "/").toLowerCase() : path;
+}
+
+/** The same file, by the rules' comparison. */
+export function samePath(a: string, b: string): boolean {
+	return comparable(a) === comparable(b);
+}
+
+/**
+ * On Windows, pi's bash tool runs Git Bash, where `/c/Users` is `C:\Users`.
+ * Node would read `/c/Users` as a folder `c` at the root of the current
+ * drive, so the path gets its drive form first.
+ */
+export function driveForm(path: string, platform: string = process.platform): string {
+	if (platform !== "win32") return path;
+	const msys = /^\/([a-zA-Z])(?=\/|$)/.exec(path);
+	return msys ? `${msys[1]?.toUpperCase()}:${path.slice(2) || "/"}` : path;
+}
+
 /** Resolve a tool's path as pi does (`resolveToCwd` in `utils/paths.js`). */
 export function resolveLikePi(input: string, cwd: string, home: string): string {
 	let path = input.replace(UNICODE_SPACES, " ");
@@ -42,7 +67,11 @@ export function followLinks(path: string, depth = 0): string {
 }
 
 export function isInside(path: string, dir: string): boolean {
-	return path === dir || path.startsWith(dir === sep ? dir : dir + sep);
+	const p = comparable(path);
+	const d = comparable(dir);
+	// Windows' separator is "/" in the comparable form.
+	const slash = process.platform === "win32" ? "/" : sep;
+	return p === d || p.startsWith(d.endsWith(slash) ? d : d + slash);
 }
 
 /**
@@ -53,7 +82,7 @@ export function isInside(path: string, dir: string): boolean {
 export function sessionRoots(cwd: string, home: string, tmp = tmpdir()): string[] {
 	const real = followLinks(cwd);
 	const realHome = followLinks(home);
-	const tooWide = isInside(realHome, real) || real === followLinks(tmp) || real === followLinks("/tmp");
+	const tooWide = isInside(realHome, real) || samePath(real, followLinks(tmp)) || samePath(real, followLinks("/tmp"));
 	return tooWide ? [] : [real];
 }
 

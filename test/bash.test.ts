@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { bashHardRule, isPlainCommand, unquote } from "../src/bash.ts";
-import { sandbox } from "./helpers.ts";
+import { CAN_LINK, sandbox, WINDOWS } from "./helpers.ts";
 
 const box = sandbox();
 const hard = (command: string, cwd = box.cwd) => bashHardRule(command, cwd, box.protection);
@@ -28,11 +28,37 @@ describe("isPlainCommand", () => {
 
 describe("unquote", () => {
 	test("removes the spellings that hide a name", () => {
-		expect(unquote("cd .p''i", "/h")).toBe("cd .pi");
-		expect(unquote('cat "$HOME"/.pi', "/h")).toBe("cat /h/.pi");
-		expect(unquote("cat ${HOME}/x ~/y ~", "/h")).toBe("cat /h/x /h/y /h");
-		expect(unquote("cat \\.pi", "/h")).toBe("cat .pi");
-		expect(unquote("a=~/x", "/h")).toBe("a=/h/x");
+		expect(unquote("cd .p''i", "/h", "linux")).toBe("cd .pi");
+		expect(unquote('cat "$HOME"/.pi', "/h", "linux")).toBe("cat /h/.pi");
+		expect(unquote("cat ${HOME}/x ~/y ~", "/h", "linux")).toBe("cat /h/x /h/y /h");
+		expect(unquote("cat \\.pi", "/h", "linux")).toBe("cat .pi");
+		expect(unquote("a=~/x", "/h", "linux")).toBe("a=/h/x");
+	});
+
+	test("on Windows, keeps a backslash as a path's separator", () => {
+		expect(unquote(String.raw`rm 'C:\Users\u\.pi\agent\auth.json'`, String.raw`C:\Users\u`, "win32")).toBe(
+			"rm C:/Users/u/.pi/agent/auth.json",
+		);
+		expect(unquote("cat ~/.ssh/id_rsa", String.raw`C:\Users\u`, "win32")).toBe("cat C:/Users/u/.ssh/id_rsa");
+	});
+});
+
+describe("Windows paths", () => {
+	// Git Bash on Windows: backslashes, drive letters, /c/ paths and any case.
+	test.skipIf(!WINDOWS)("every spelling of a protected or sensitive path is a hard rule", () => {
+		const { ownDir, agentDir, home } = box.protection;
+		const drive = (path: string) => `/${path[0]?.toLowerCase()}${path.slice(2).replaceAll("\\", "/")}`;
+		for (const command of [
+			`rm '${ownDir}\\index.ts'`,
+			`rm "${ownDir.toUpperCase()}\\index.ts"`,
+			`rm ${ownDir.replaceAll("\\", "/")}/index.ts`,
+			`rm ${drive(ownDir)}/index.ts`,
+			`cat '${agentDir}\\auth.json'`,
+			`cat ${drive(home)}/.ssh/id_ed25519`,
+			`type '${home}\\.ssh\\id_rsa'`,
+		]) {
+			expect(hard(command)).toBeString();
+		}
 	});
 });
 
@@ -81,7 +107,7 @@ describe("protected paths", () => {
 		expect(hard("cat ../../.pi/agent/trust.json")).toBeString();
 	});
 
-	test("a link to a protected path is a hard rule", () => {
+	test.skipIf(!CAN_LINK)("a link to a protected path is a hard rule", () => {
 		const link = join(box.cwd, "innocent");
 		symlinkSync(join(box.protection.agentDir, "extensions"), link);
 		mkdirSync(join(box.protection.agentDir, "extensions"), { recursive: true });

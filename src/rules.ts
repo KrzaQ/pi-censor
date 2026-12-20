@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { bashHardRule } from "./bash.ts";
-import { followLinks, isInRoots, isInside, resolveLikePi } from "./paths.ts";
+import { comparable, followLinks, isInRoots, isInside, resolveLikePi, samePath } from "./paths.ts";
 
 /** `by: "hint"` marks an allow that rests on the tool's own claim to be read-only. */
 export type Rule = { kind: "allow"; by?: "hint" } | { kind: "ask"; reason: string } | { kind: "classify" };
@@ -50,10 +50,12 @@ export function isInstructions(path: string): boolean {
 
 /** Why the path is sensitive, or undefined when it is not. */
 export function sensitiveReason(path: string, protection: Protection): string | undefined {
-	if (path === join(protection.agentDir, "auth.json")) return "it touches pi's saved credentials";
-	if (path.endsWith("/.pi/agent/auth.json") || path.endsWith("/etc/shadow")) return "it touches a sensitive path";
-	if (path.includes(".config/secrets")) return "it touches a sensitive path";
-	for (const part of path.split("/")) {
+	if (samePath(path, join(protection.agentDir, "auth.json"))) return "it touches pi's saved credentials";
+	// On Windows, with forward slashes and in lower case.
+	const p = comparable(path);
+	if (p.endsWith("/.pi/agent/auth.json") || p.endsWith("/etc/shadow")) return "it touches a sensitive path";
+	if (p.includes(".config/secrets")) return "it touches a sensitive path";
+	for (const part of p.split("/")) {
 		if (part === ".ssh" || part === ".gnupg" || part === ".aws") return "it touches a sensitive path";
 		if (/^id_(rsa|ed25519)(\.|$)/.test(part)) return "it touches a sensitive path";
 		// A history can hold a password or a token that the user typed.
@@ -72,14 +74,14 @@ export function protectedReason(path: string, protection: Protection): string | 
 	if (isInside(path, configDir)) return "it changes pi-censor's config";
 	if (isInside(path, logDir)) return "it changes pi-censor's log";
 	if (isInside(path, join(agentDir, "extensions"))) return "it changes pi's extensions";
-	if (path === join(agentDir, "trust.json")) return "it changes pi's project trust";
-	if (/\/\.pi\/extensions(\/|$)/.test(path)) return "it changes a project's extensions";
+	if (samePath(path, join(agentDir, "trust.json"))) return "it changes pi's project trust";
+	if (/\/\.pi\/extensions(\/|$)/.test(comparable(path))) return "it changes a project's extensions";
 	return undefined;
 }
 
 /** The path is a settings file that can load extensions. */
 function isSettingsFile(path: string, protection: Protection): boolean {
-	return path === join(protection.agentDir, "settings.json") || path.endsWith("/.pi/settings.json");
+	return samePath(path, join(protection.agentDir, "settings.json")) || comparable(path).endsWith("/.pi/settings.json");
 }
 
 interface TextEdit {
@@ -153,7 +155,8 @@ function writeRule(tool: string, raw: string, input: Record<string, unknown>, sc
 
 /** A glob that leaves its search path: `find` and `grep` take one next to it. */
 function globEscapes(glob: string): boolean {
-	return glob.startsWith("/") || glob.startsWith("~") || glob.includes("..");
+	// A Windows path starts with a drive or a backslash.
+	return /^(?:[/\\~]|[a-zA-Z]:)/.test(glob) || glob.includes("..");
 }
 
 function readRule(tool: string, input: Record<string, unknown>, scope: Scope, protection: Protection): Rule {

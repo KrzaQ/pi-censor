@@ -3,7 +3,7 @@
 
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
-import { followLinks, resolveLikePi } from "./paths.ts";
+import { driveForm, followLinks, resolveLikePi, samePath } from "./paths.ts";
 import { isInstructions, protectedReason, type Protection, sensitiveReason } from "./rules.ts";
 
 /**
@@ -30,13 +30,31 @@ export function isPlainCommand(command: string): boolean {
 	return quote === undefined;
 }
 
-/** The command without quotes and with `~` and `$HOME` expanded. */
-export function unquote(command: string, home: string): string {
-	return command
-		.replace(/\\\n/g, "")
+/**
+ * The command without quotes and with `~` and `$HOME` expanded. On Windows
+ * a backslash is more often a path's separator than an escape (Git Bash
+ * keeps `'C:\Users'` as it is), so it becomes "/" instead of going away.
+ */
+export function unquote(command: string, home: string, platform: string = process.platform): string {
+	let text = command.replace(/\\\n/g, "");
+	if (platform === "win32") {
+		text = text.replaceAll("\\", "/");
+		home = home.replaceAll("\\", "/");
+	}
+	return text
 		.replace(/['"\\]/g, "")
 		.replace(/\$\{?HOME\}?/g, home)
 		.replace(/(^|[\s=:;&|(<>])~(?=[/\s;&|)]|$)/g, `$1${home}`);
+}
+
+/** The words of the command. On Windows the colon after a drive letter stays in its word. */
+function words(text: string, platform: string = process.platform): string[] {
+	if (platform !== "win32") return text.split(WORD_SEPARATOR);
+	const drive = "\u0000";
+	return text
+		.replace(/(?<=(?:^|[\s;&|<>()=,\x60])[a-zA-Z]):(?=\/)/g, drive)
+		.split(WORD_SEPARATOR)
+		.map((word) => word.replaceAll(drive, ":"));
 }
 
 /** Commands and shapes that always go to the user. */
@@ -110,19 +128,22 @@ const WORD_SEPARATOR = /[\s;&|<>()=,:\x60]+/;
 /** Why a word of the command is a protected or sensitive path, or undefined. */
 function wordReason(text: string, cwd: string, protection: Protection): string | undefined {
 	let path: string;
+	// On Windows the shell is Git Bash, where `/c/x` is `C:\x`: both count.
+	let drive: string;
 	try {
 		path = resolveLikePi(text, cwd, protection.home);
+		drive = resolveLikePi(driveForm(text), cwd, protection.home);
 	} catch {
 		return undefined;
 	}
 	// Inside a protected directory every bare word would resolve to a protected
 	// path, also `ls`. A word only counts as a path when it looks like one.
 	const isPath = text.includes("/") || existsSync(path);
-	for (const candidate of new Set([path, followLinks(path)])) {
+	for (const candidate of new Set([path, followLinks(path), drive, followLinks(drive)])) {
 		const reason = (isPath ? protectedReason(candidate, protection) : undefined) ?? sensitiveReason(candidate, protection);
 		if (reason) return reason;
 		if (isInstructions(candidate)) return "it may change an instruction file";
-		if (basename(candidate) === ".pi" || candidate === protection.agentDir) return "it names pi's config directory";
+		if (basename(candidate) === ".pi" || samePath(candidate, protection.agentDir)) return "it names pi's config directory";
 	}
 	return undefined;
 }
@@ -133,7 +154,7 @@ export function bashHardRule(command: string, cwd: string, protection: Protectio
 	for (const [pattern, reason] of PI_TEXT) {
 		if (pattern.test(text)) return reason;
 	}
-	for (const part of new Set(text.split(WORD_SEPARATOR))) {
+	for (const part of new Set(words(text))) {
 		if (part === "") continue;
 		const reason = wordReason(part, cwd, protection);
 		if (reason) return reason;

@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { followLinks, resolveLikePi, sessionRoots } from "../src/paths.ts";
+import { comparable, driveForm, followLinks, resolveLikePi, sessionRoots } from "../src/paths.ts";
 import { fixedRule, type Rule, type Scope } from "../src/rules.ts";
-import { sandbox } from "./helpers.ts";
+import { CAN_LINK, sandbox, WINDOWS } from "./helpers.ts";
 
 const box = sandbox();
 const { cwd, protection } = box;
@@ -40,13 +40,13 @@ describe("resolveLikePi", () => {
 		expect(resolveLikePi("@~/x", cwd, home)).toBe(join(home, "x"));
 		expect(resolveLikePi("~", cwd, home)).toBe(home);
 		expect(resolveLikePi("a/../b", cwd, home)).toBe(join(cwd, "b"));
-		expect(resolveLikePi("/etc x", cwd, home)).toBe("/etc x");
-		expect(resolveLikePi(pathToFileURL("/etc/hosts").href, cwd, home)).toBe("/etc/hosts");
+		expect(resolveLikePi("/etc x", cwd, home)).toBe(resolve("/etc x"));
+		expect(resolveLikePi(pathToFileURL("/etc/hosts").href, cwd, home)).toBe(resolve("/etc/hosts"));
 	});
 });
 
 describe("followLinks", () => {
-	test("follows a dangling link and the links above a new file", () => {
+	test.skipIf(!CAN_LINK)("follows a dangling link and the links above a new file", () => {
 		const target = join(agentDir, "extensions");
 		mkdirSync(target, { recursive: true });
 		symlinkSync(join(target, "new.ts"), join(cwd, "dangling"));
@@ -72,7 +72,7 @@ describe("fast allow", () => {
 		expect(rule("grep", { pattern: "api_key", path: "~" })).toEqual(CLASSIFY);
 	});
 
-	test("a link out of the root is outside", () => {
+	test.skipIf(!CAN_LINK)("a link out of the root is outside", () => {
 		symlinkSync(join(box.base, "outside.txt"), join(cwd, "link"));
 		expect(rule("read", { path: "link" })).toEqual(CLASSIFY);
 	});
@@ -119,6 +119,30 @@ describe("sensitive paths", () => {
 		}
 		expect(rule("read", { path: "src/main.ts" })).toEqual(ALLOW);
 	});
+
+	// Windows paths have backslashes, and Windows ignores case in them.
+	test.skipIf(!WINDOWS)("on Windows, in every spelling", () => {
+		expect(rule("read", { path: `${home}\\.ssh\\id_ed25519` })).toEqual(asks);
+		expect(rule("read", { path: `${home.toUpperCase()}\\.SSH\\ID_RSA` })).toEqual(asks);
+		expect(rule("read", { path: join(agentDir, "AUTH.JSON") })).toEqual(asks);
+		expect(rule("write", { path: `${ownDir.toUpperCase()}\\index.ts`, content: "x" })).toEqual(asks);
+		expect(rule("write", { path: `${configDir.replaceAll("\\", "/")}/config.json`, content: "x" })).toEqual(asks);
+		expect(rule("find", { pattern: "C:\\Users\\*" })).toEqual(CLASSIFY);
+	});
+});
+
+describe("comparable", () => {
+	test("only Windows changes a path", () => {
+		expect(comparable("/Home/A", "linux")).toBe("/Home/A");
+		expect(comparable(String.raw`C:\Users\A`, "win32")).toBe("c:/users/a");
+	});
+
+	test("only Windows reads /c/ as the drive C:", () => {
+		expect(driveForm("/c/Users/a", "win32")).toBe("C:/Users/a");
+		expect(driveForm("/c", "win32")).toBe("C:/");
+		expect(driveForm("/cd/x", "win32")).toBe("/cd/x");
+		expect(driveForm("/c/Users/a", "darwin")).toBe("/c/Users/a");
+	});
 });
 
 describe("hard rules on writes", () => {
@@ -140,7 +164,7 @@ describe("hard rules on writes", () => {
 		expect(write("~/.pi/agent/../agent/trust.json")).toEqual(asks);
 	});
 
-	test("a link does not get past the rule", () => {
+	test.skipIf(!CAN_LINK)("a link does not get past the rule", () => {
 		expect(write("dangling")).toEqual(asks);
 		expect(write("dir/new.ts")).toEqual(asks);
 	});
