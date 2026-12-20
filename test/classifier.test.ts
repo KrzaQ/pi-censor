@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { WINDOWS } from "./helpers.ts";
 import {
 	chooseModel,
 	classify,
@@ -253,8 +254,8 @@ describe("config", () => {
 	});
 
 	test("the log follows XDG_STATE_HOME", () => {
-		expect(logDir({ XDG_STATE_HOME: "/s" }, "/h")).toBe("/s/pi-censor");
-		expect(logDir({}, "/h")).toBe("/h/.local/state/pi-censor");
+		expect(logDir({ XDG_STATE_HOME: "/s" }, "/h")).toBe(join("/s", "pi-censor"));
+		expect(logDir({}, "/h")).toBe(join("/h", ".local", "state", "pi-censor"));
 	});
 });
 
@@ -266,8 +267,11 @@ describe("log", () => {
 		log(entry);
 		log(entry);
 		const file = join(dir, "decisions.jsonl");
-		expect(statSync(file).mode & 0o777).toBe(0o600);
-		expect(statSync(dir).mode & 0o777).toBe(0o700);
+		// Windows has no such modes: the user's profile keeps the log private.
+		if (!WINDOWS) {
+			expect(statSync(file).mode & 0o777).toBe(0o600);
+			expect(statSync(dir).mode & 0o777).toBe(0o700);
+		}
 		const lines = (await Bun.file(file).text()).trim().split("\n");
 		expect(lines).toHaveLength(2);
 		expect(JSON.parse(lines[0] ?? "")).toEqual(entry);

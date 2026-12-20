@@ -1,7 +1,25 @@
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Protection } from "../src/rules.ts";
+
+export const WINDOWS = process.platform === "win32";
+
+/**
+ * Whether this process may make symbolic links. Windows allows that only
+ * in developer mode or to an administrator; tests of links skip otherwise.
+ */
+export const CAN_LINK = (() => {
+	const dir = mkdtempSync(join(tmpdir(), "pi-censor-link-"));
+	try {
+		symlinkSync(join(dir, "target"), join(dir, "link"));
+		return true;
+	} catch {
+		return false;
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+})();
 
 export interface Sandbox {
 	base: string;

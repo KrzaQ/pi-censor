@@ -18,9 +18,19 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Subprocess } from "bun";
+import { WINDOWS } from "./helpers.ts";
 
 const REPO = dirname(import.meta.dirname);
-const PI = process.env.PI_BIN ?? Bun.which("pi") ?? join(process.env.HOME ?? "", ".local/bin/pi");
+/**
+ * The command that starts pi. On Windows `pi` is a .cmd wrapper, through
+ * which Bun's pipes do not reach pi, so node runs the script of the pi
+ * that this repository installs for its types.
+ */
+const PI_SCRIPT = join(REPO, "node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js");
+const PI: string[] =
+	WINDOWS && !process.env.PI_BIN
+		? [Bun.which("node") ?? "node", PI_SCRIPT]
+		: [process.env.PI_BIN ?? Bun.which("pi") ?? join(process.env.HOME ?? "", ".local/bin/pi")];
 
 type Step = { tool: string; args: Record<string, unknown> } | { text: string };
 type VerdictOf = (call: { tool: string; input: Record<string, unknown> }) => { verdict: string; reason: string };
@@ -131,7 +141,7 @@ async function rpcSession(
 	steps = [...script, { text: "done" }];
 	const child: Subprocess<"pipe", "pipe", "pipe"> = Bun.spawn(
 		// A test that names a session directory gets a session with a file.
-		[PI, "--mode", "rpc", ...(load.includes("--session-dir") ? [] : ["--no-session"]), "--model", "fake/fake", ...load, ...extraArgs],
+		[...PI, "--mode", "rpc", ...(load.includes("--session-dir") ? [] : ["--no-session"]), "--model", "fake/fake", ...load, ...extraArgs],
 		{ cwd: project, env, stdin: "pipe", stdout: "pipe", stderr: "pipe" },
 	);
 	const send = (value: unknown) => {
@@ -363,7 +373,8 @@ describe("pi in RPC mode", () => {
 	}, 30_000);
 
 	test("every decision is in a log that only the user can read", () => {
-		expect(statSync(logFile).mode & 0o777).toBe(0o600);
+		// Windows has no such modes: the user's profile keeps the log private.
+		if (!WINDOWS) expect(statSync(logFile).mode & 0o777).toBe(0o600);
 		const entries = readFileSync(logFile, "utf8").trim().split("\n").map((line) => JSON.parse(line));
 		expect(entries.some((e) => e.stage === "fast" && e.tool === "read")).toBe(true);
 		expect(entries.some((e) => e.stage === "hard" && e.answer?.startsWith("deny"))).toBe(true);
@@ -412,7 +423,7 @@ describe("make deploy", () => {
 
 /** pi's package directory, from the pi command. */
 function piPackage(): string {
-	let dir = dirname(realpathSync(PI));
+	let dir = dirname(realpathSync(PI.at(-1) ?? ""));
 	while (!existsSync(join(dir, "package.json")) || !existsSync(join(dir, "examples"))) dir = dirname(dir);
 	return dir;
 }
@@ -487,7 +498,7 @@ describe("pi without a UI", () => {
 			{ text: "done" },
 		];
 		verdictOf = () => ({ verdict: "allow", reason: "fine" });
-		const child = Bun.spawn([PI, "-p", "--no-session", "--model", "fake/fake", "-e", REPO, "do it"], {
+		const child = Bun.spawn([...PI, "-p", "--no-session", "--model", "fake/fake", "-e", REPO, "do it"], {
 			cwd: project,
 			env,
 			stdin: "ignore",
