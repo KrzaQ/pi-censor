@@ -3,7 +3,17 @@ import { chmodSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "n
 import type { Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { asAnswer, asVerdict, findParent, listen, type RelayHandlers, request, socketPath } from "../src/relay.ts";
+import {
+	asAnswer,
+	asVerdict,
+	endpointPath,
+	findParent,
+	listen,
+	type RelayHandlers,
+	request,
+	socketPath,
+} from "../src/relay.ts";
+import { CAN_LINK, WINDOWS } from "./helpers.ts";
 
 const base = mkdtempSync(join(tmpdir(), "pi-censor-relay-"));
 const dir = join(base, "run");
@@ -37,8 +47,10 @@ function handlers(seen: Seen[], overrides: Partial<RelayHandlers> = {}): RelayHa
 let nextPid = 900_001;
 async function start(seen: Seen[], overrides: Partial<RelayHandlers> = {}) {
 	const pid = nextPid++;
-	servers.push(await listen(dir, handlers(seen, overrides), pid));
-	return { pid, path: socketPath(dir, pid) };
+	const server = await listen(dir, handlers(seen, overrides), pid);
+	servers.push(server);
+	// A socket's path, or on Windows the pipe's name.
+	return { pid, path: server.address() as string };
 }
 
 const question = { tool: "bash", input: { command: "sudo id" }, reason: "it uses sudo", cwd: "/p" };
@@ -51,7 +63,8 @@ describe("relay", () => {
 		expect(findParent(dir, pid + 1000)).toBeUndefined();
 	});
 
-	test("the run dir is private", async () => {
+	// Windows has no such modes: the user's profile keeps the run dir private.
+	test.skipIf(WINDOWS)("the run dir is private", async () => {
 		await start([]);
 		const { statSync } = await import("node:fs");
 		expect(statSync(dir).mode & 0o777).toBe(0o700);
@@ -128,12 +141,14 @@ describe("relay", () => {
 		const first = await listen(dir, handlers([]), pid);
 		first.close();
 		servers.push(await listen(dir, handlers([]), pid));
-		expect(await request(socketPath(dir, pid), { op: "hello" })).toEqual({ ephemeral: false });
+		const path = findParent(dir, pid);
+		expect(path).toBeString();
+		expect(await request(path ?? "", { op: "hello" })).toEqual({ ephemeral: false });
 	});
 });
 
 describe("a fake parent", () => {
-	test("is not found in a run dir that others can read", async () => {
+	test.skipIf(WINDOWS)("is not found in a run dir that others can read", async () => {
 		const open = join(base, "open");
 		const pid = nextPid++;
 		const server = await listen(open, handlers([]), pid);
@@ -142,7 +157,7 @@ describe("a fake parent", () => {
 		expect(findParent(open, pid)).toBeUndefined();
 	});
 
-	test("is not found as a link or a plain file", async () => {
+	test.skipIf(WINDOWS || !CAN_LINK)("is not found as a link or a plain file", async () => {
 		const other = join(base, "other");
 		const pid = nextPid++;
 		servers.push(await listen(other, handlers([]), pid));
@@ -152,6 +167,24 @@ describe("a fake parent", () => {
 		expect(findParent(linkDir, pid)).toBeUndefined();
 		writeFileSync(socketPath(linkDir, pid + 1), "x");
 		expect(findParent(linkDir, pid + 1)).toBeUndefined();
+	});
+
+	test.skipIf(!WINDOWS)("on Windows, is found only by the name its parent wrote", async () => {
+		const pipes = join(base, "pipes");
+		const pid = nextPid++;
+		const server = await listen(pipes, handlers([]), pid);
+		servers.push(server);
+		const name = server.address() as string;
+		expect(name.startsWith(String.raw`\\.\pipe\pi-censor-${pid}-`)).toBe(true);
+		expect(name).toMatch(/-[0-9a-f]{32}$/);
+		expect(findParent(pipes, pid)).toBe(name);
+		// Another pid's name, a name without the random part, a folder.
+		writeFileSync(endpointPath(pipes, pid + 1), name);
+		expect(findParent(pipes, pid + 1)).toBeUndefined();
+		writeFileSync(endpointPath(pipes, pid + 2), String.raw`\\.\pipe\pi-censor-${pid + 2}`);
+		expect(findParent(pipes, pid + 2)).toBeUndefined();
+		mkdirSync(endpointPath(pipes, pid + 3));
+		expect(findParent(pipes, pid + 3)).toBeUndefined();
 	});
 
 	test("cannot send a reply that is not a verdict or an answer", () => {

@@ -10,8 +10,16 @@
 // a process cannot point a child at a fake parent through it. The run dir is
 // in pi-censor's log directory, which the hard rules protect: a tool call
 // that would create a fake parent there goes to the user first.
+//
+// Windows has no sockets in the file system: Node listens on a named pipe
+// there, in one namespace for the whole machine. The parent picks a pipe
+// name with a random part and writes it to `<run dir>/<its pid>.pipe`, and
+// the child reads it from there. A process that does not read the run dir
+// cannot guess the name, and Node opens the pipe as its first instance, so
+// nobody can take the name before the parent does.
 
-import { chmodSync, lstatSync, mkdirSync, rmSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { chmodSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 import type { ClassifierRequest, Verdict } from "./classifier.ts";
@@ -54,12 +62,38 @@ export function socketPath(dir: string, pid: number): string {
 	return join(dir, `${pid}.sock`);
 }
 
+/** The file in the run dir that a process with this pid leaves: its socket, or on Windows its pipe's name. */
+export function endpointPath(dir: string, pid: number, platform: string = process.platform): string {
+	return platform === "win32" ? join(dir, `${pid}.pipe`) : socketPath(dir, pid);
+}
+
+/** A pipe name that a parent with this pid chose. Nothing else counts. */
+function isPipeName(name: string, pid: number): boolean {
+	return new RegExp(String.raw`^\\\\\.\\pipe\\pi-censor-${pid}-[0-9a-f]{32}$`).test(name);
+}
+
 /**
  * The socket of this process's parent, or undefined when the parent cannot
  * answer. The run dir must be a private directory of this user, and the
- * socket must be a socket, not a link to one.
+ * socket must be a socket, not a link to one. On Windows: the pipe name
+ * in the parent's file, which must be a plain file.
  */
-export function findParent(dir: string, ppid = process.ppid, uid = process.getuid?.()): string | undefined {
+export function findParent(
+	dir: string,
+	ppid = process.ppid,
+	uid = process.getuid?.(),
+	platform: string = process.platform,
+): string | undefined {
+	if (platform === "win32") {
+		try {
+			const path = endpointPath(dir, ppid, platform);
+			if (!lstatSync(path).isFile()) return undefined;
+			const name = readFileSync(path, "utf8").trim();
+			return isPipeName(name, ppid) ? name : undefined;
+		} catch {
+			return undefined;
+		}
+	}
 	try {
 		const stat = lstatSync(dir);
 		if (!stat.isDirectory() || (stat.mode & 0o077) !== 0 || (uid !== undefined && stat.uid !== uid)) return undefined;
@@ -129,17 +163,35 @@ function serve(socket: Socket, handlers: RelayHandlers): void {
 	);
 }
 
-/** Listen for this process's children. A socket that an earlier process with the same pid left is removed first. */
-export function listen(dir: string, handlers: RelayHandlers, pid = process.pid): Promise<Server> {
+/**
+ * Listen for this process's children. A socket (or pipe file) that an
+ * earlier process with the same pid left is removed first. On Windows the
+ * pipe's name goes to the file only once the pipe listens.
+ */
+export function listen(
+	dir: string,
+	handlers: RelayHandlers,
+	pid = process.pid,
+	platform: string = process.platform,
+): Promise<Server> {
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
 	chmodSync(dir, 0o700);
-	const path = socketPath(dir, pid);
-	rmSync(path, { force: true });
+	const file = endpointPath(dir, pid, platform);
+	rmSync(file, { force: true });
+	const windows = platform === "win32";
+	const address = windows ? `${String.raw`\\.\pipe\pi-censor-`}${pid}-${randomBytes(16).toString("hex")}` : file;
 	const server = createServer((socket) => serve(socket, handlers));
 	return new Promise((resolve, reject) => {
 		server.once("error", reject);
-		server.listen(path, () => {
+		server.listen(address, () => {
 			server.off("error", reject);
+			try {
+				if (windows) writeFileSync(file, address, { mode: 0o600 });
+			} catch (error) {
+				server.close();
+				reject(error);
+				return;
+			}
 			resolve(server);
 		});
 	});

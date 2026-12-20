@@ -20,7 +20,7 @@ import {
 	type RelayHandlers,
 	request,
 	runDir,
-	socketPath,
+	endpointPath,
 } from "./src/relay.ts";
 
 /** A handler that loads after pi-censor must not change an approved call. */
@@ -131,7 +131,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_shutdown", () => {
 		server?.close();
 		server = undefined;
-		rmSync(socketPath(relayDir, process.pid), { force: true });
+		rmSync(endpointPath(relayDir, process.pid), { force: true });
 	});
 
 	pi.on("input", (event) => {
