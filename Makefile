@@ -3,6 +3,10 @@
 
 AGENT_DIR ?= $(or $(PI_CODING_AGENT_DIR),$(HOME)/.pi/agent)
 DEPLOY_DIR ?= $(AGENT_DIR)/extensions/pi-censor
+# On Windows the paths may come with backslashes, and a backslash before a
+# closing quote in the shell escapes it. Git Bash takes forward slashes.
+AGENT := $(subst \,/,$(AGENT_DIR))
+DEPLOY := $(subst \,/,$(DEPLOY_DIR))
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort -t: -k1,1 | \
@@ -25,14 +29,14 @@ run: install ## Start pi with pi-censor loaded for this session
 # The temp directory stays out of extensions/, because pi would load it from there.
 deploy: ## Copy pi-censor to DEPLOY_DIR (default ~/.pi/agent/extensions/pi-censor)
 	@set -e; \
-	mkdir -p "$(dir $(DEPLOY_DIR))"; \
-	tmp=$$(mktemp -d "$(AGENT_DIR)/.pi-censor-deploy.XXXXXX"); \
+	mkdir -p "$(dir $(DEPLOY))"; \
+	tmp=$$(mktemp -d "$(AGENT)/.pi-censor-deploy.XXXXXX"); \
 	trap 'rm -rf "$$tmp"' EXIT; \
 	cp -R index.ts src "$$tmp/"; \
 	chmod 755 "$$tmp"; \
-	rm -rf "$(DEPLOY_DIR)"; \
-	mv "$$tmp" "$(DEPLOY_DIR)"; \
-	echo "pi-censor deployed to $(DEPLOY_DIR)"
+	rm -rf "$(DEPLOY)"; \
+	mv "$$tmp" "$(DEPLOY)"; \
+	echo "pi-censor deployed to $(DEPLOY)"
 
 clean: ## Remove installed dependencies
 	rm -rf node_modules
